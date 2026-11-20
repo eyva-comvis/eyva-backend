@@ -84,8 +84,19 @@ def verify_token(token: str, settings: Settings) -> User:
         url = f"{settings.supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
         client = _jwks_clients.setdefault(url, PyJWKClient(url, cache_keys=True))
         key = client.get_signing_key_from_jwt(token).key
-    claims = jwt.decode(token, key, algorithms=[alg], audience=settings.supabase_jwt_audience,
-                        options={"require": ["exp", "sub"]})
+    claims = jwt.decode(
+        token,
+        key,
+        algorithms=[alg],
+        audience=settings.supabase_jwt_audience,
+        options={"require": ["exp", "sub"], "verify_iat": False, "verify_nbf": False},
+    )
+    # Toleransi clock skew lokal vs server Supabase hingga 60 detik pada iat/nbf (exp tetap ketat)
+    now_ts = time.time()
+    for claim in ("iat", "nbf"):
+        val = claims.get(claim)
+        if isinstance(val, (int, float)) and val > now_ts + 60:
+            raise jwt.ImmatureSignatureError(f"Token belum berlaku ({claim})")
 
     amr = [a for a in (claims.get("amr") or []) if isinstance(a, dict)]
     stamps = [a["timestamp"] for a in amr if isinstance(a.get("timestamp"), (int, float))]

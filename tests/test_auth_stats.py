@@ -44,6 +44,19 @@ def test_invalid_expired_or_wrong_audience_tokens_are_rejected(client):
         assert client.get("/me", headers=h).status_code == 401
 
 
+def test_small_future_iat_clock_skew_is_accepted_but_large_future_rejected(client):
+    import jwt as pyjwt
+    import time as _time
+    from tests.conftest import SECRET
+
+    now = int(_time.time())
+    skew_ok = pyjwt.encode({"sub": "u-skew", "aud": "authenticated", "iat": now + 15, "exp": now + 3600}, SECRET, algorithm="HS256")
+    assert client.get("/me", headers={"Authorization": f"Bearer {skew_ok}"}).status_code == 200
+
+    skew_bad = pyjwt.encode({"sub": "u-skew", "aud": "authenticated", "iat": now + 120, "exp": now + 3600}, SECRET, algorithm="HS256")
+    assert client.get("/me", headers={"Authorization": f"Bearer {skew_bad}"}).status_code == 401
+
+
 def test_login_is_required_everywhere_no_guest_mode(client):
     sid = make(client, token("u1"))
     for method, url in (("post", "/sessions"), ("get", "/sessions"), ("get", "/stats?days=7"), ("get", "/me"),

@@ -96,8 +96,8 @@ def _tokens(data: dict) -> TokenOut:
         user = {"id": v.id, "email": v.email}
     except SessionExpired:
         raise
-    except Exception:
-        log.warning("Token baru dari Supabase tidak lolos verifikasi lokal")
+    except Exception as exc:
+        log.warning("Token baru dari Supabase tidak lolos verifikasi lokal: %s", exc)
         raise HTTPException(502, "Token dari layanan autentikasi tidak dapat diverifikasi") from None
     return TokenOut(access_token=access, refresh_token=data.get("refresh_token", ""),
                     expires_in=int(data.get("expires_in") or 3600), session_expires_at=expires_at,
