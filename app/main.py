@@ -48,10 +48,15 @@ app.include_router(detect.router)
 @app.get("/health", tags=["meta"])
 def health():
     s = get_settings()
+    raw_info = app.state.engine.info() if hasattr(app.state, "engine") else {}
+    safe_info = {
+        k: v for k, v in raw_info.items()
+        if "key" not in k.lower() and "secret" not in k.lower() and "token" not in k.lower()
+    }
     return {
         "status": "ok",
         "inference_backend": s.inference_backend,
-        "inference": app.state.engine.info(),
+        "inference": safe_info,
         "persistence": app.state.persister.repo.enabled,
         "auth": {"enabled": bool(s.supabase_url or s.supabase_jwt_secret), "required": True, "session_max_hours": s.session_max_hours},
         "llm": {

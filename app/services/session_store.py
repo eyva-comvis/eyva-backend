@@ -114,6 +114,7 @@ class Session:
 
     def end(self, reason: str) -> None:
         self.status, self.end_reason, self.ended_at = "ENDED", reason, now_dt()
+        self.tracker.reset_continuity()
         self.log("SESSION_ENDED", reason=reason)
 
     @property

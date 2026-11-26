@@ -33,6 +33,23 @@ class Settings(BaseSettings):
     alert2_recheck_seconds: float = 5.0
     alert_cooldown_seconds: float = 30.0
 
+    # Parameter temporal & fusi mulut EYVA Hybrid RC1 (model/engine_config.json)
+    temporal_min_confidence: float = 0.65
+    temporal_ambiguity_margin: float = 0.12
+    temporal_window_s: float = 3.0
+    temporal_min_samples: int = 3
+    temporal_min_span_s: float = 0.7
+    temporal_majority: float = 0.65
+    temporal_max_gap_s: float = 1.5
+    eye_closed_limit_s: float = 10.0
+    yawn_window_s: float = 600.0
+    yawn_count_trigger: int = 4
+    yawn_min_seconds: float = 2.0
+    yawn_max_seconds: float = 12.0
+    yawn_cooldown_seconds: float = 8.0
+    mar_threshold: float | None = 0.3180591656931752
+    hybrid_max_gap_s: float = 0.35
+
     supabase_url: str = ""
     supabase_jwt_secret: str = ""  # hanya untuk proyek lama (HS256); proyek baru memakai JWKS dari SUPABASE_URL
     supabase_jwt_audience: str = "authenticated"

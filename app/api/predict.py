@@ -12,7 +12,7 @@ from app.schemas.models import (
     AlertAction, AlertOut, AlertRespondRequest, AlertRespondResponse,
     DrowsinessStatus, PredictRequest, PredictResponse,
 )
-from app.services.inference import decode_image
+from app.services.inference import decode_image, predict_frame
 from app.services.session_store import Alert, Session, mono, new_id, now_dt
 
 router = APIRouter(prefix="/sessions", tags=["predict"], dependencies=[Depends(attach_user)])
@@ -70,13 +70,16 @@ async def predict(session_id: str, body: PredictRequest, request: Request):
         if s.machine.paused:  # alert/saran terbuka: tidak ada deteksi baru
             return _response(s, DrowsinessStatus.UNCERTAIN, 0, False)
 
-        detections = await run_in_threadpool(request.app.state.engine.predict, image)
+        inf = await run_in_threadpool(predict_frame, request.app.state.engine, image)
+        if inf.skipped_reason:
+            return _response(s, DrowsinessStatus.UNCERTAIN, 0, False)
 
         m = mono()
-        dt = min(m - s.last_predict_mono, MAX_DT) if s.last_predict_mono else 0.0
+        max_dt = min(MAX_DT, s.settings.temporal_max_gap_s)
+        dt = min(m - s.last_predict_mono, max_dt) if s.last_predict_mono else 0.0
         s.last_predict_mono = m
 
-        fs = s.tracker.update(m, detections)
+        fs = s.tracker.update(m, inf.detections, mar=inf.mar)
         status, score = decide(fs, s.settings)
         if status == DrowsinessStatus.DROWSY_NEED_REST:
             s.drowsy_seconds += dt
