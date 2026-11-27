@@ -1,6 +1,7 @@
 """Inferensi frame + respons alert."""
 import base64
 import binascii
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -16,6 +17,7 @@ from app.services.inference import decode_image, predict_frame
 from app.services.session_store import Alert, Session, mono, new_id, now_dt
 
 router = APIRouter(prefix="/sessions", tags=["predict"], dependencies=[Depends(attach_user)])
+log = logging.getLogger("predict")
 
 ADVICE = [
     "Stand up and stretch for a moment.",
@@ -26,6 +28,39 @@ ADVICE = [
 MAX_DT = 2.0  # celah antar frame yang lebih besar dianggap data hilang
 METRIC_INTERVAL = 2.0  # detik antar sampel session_metrics
 METRIC_FLUSH_BATCH = 10  # tulis ke DB tiap 10 sampel (~20 detik)
+
+
+def _debug_frame(
+    s: Session,
+    dt: float | None,
+    inf,
+    yawning: bool,
+    status: DrowsinessStatus,
+    *,
+    closed_s: float = 0.0,
+    yawn_recent: bool = False,
+    score: int = 0,
+) -> None:
+    """Log diagnostik ringkas per frame (DEBUG_INFERENCE). Tidak pernah log image bytes maupun API key."""
+    if not s.settings.debug_inference:
+        return
+    dets = ",".join(f"{d.label}:{d.confidence:.2f}" for d in inf.detections) or "-"
+    mar = f"{inf.mar:.3f}" if inf.mar is not None else "None"
+    dt_txt = f"{dt:.2f}" if dt is not None else "None"
+    log.info(
+        "predict session=%s dt=%s mar=%s dets=%s closed_s=%.2f yawning=%s yawn_recent=%s yawn_count=%d status=%s score=%d skipped_reason=%s",
+        s.id,
+        dt_txt,
+        mar,
+        dets,
+        closed_s,
+        yawning,
+        yawn_recent,
+        s.tracker.yawn_count,
+        status.value,
+        score,
+        inf.skipped_reason,
+    )
 
 
 def _alert_out(a: Alert) -> AlertOut:
@@ -72,6 +107,7 @@ async def predict(session_id: str, body: PredictRequest, request: Request):
 
         inf = await run_in_threadpool(predict_frame, request.app.state.engine, image)
         if inf.skipped_reason:
+            _debug_frame(s, None, inf, False, DrowsinessStatus.UNCERTAIN)
             return _response(s, DrowsinessStatus.UNCERTAIN, 0, False)
 
         m = mono()
@@ -81,6 +117,10 @@ async def predict(session_id: str, body: PredictRequest, request: Request):
 
         fs = s.tracker.update(m, inf.detections, mar=inf.mar)
         status, score = decide(fs, s.settings)
+        _debug_frame(
+            s, dt, inf, fs.yawning, status,
+            closed_s=fs.closed_seconds, yawn_recent=fs.yawn_recent, score=score,
+        )
         if status == DrowsinessStatus.DROWSY_NEED_REST:
             s.drowsy_seconds += dt
 

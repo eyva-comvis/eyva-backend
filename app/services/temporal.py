@@ -67,6 +67,8 @@ class TemporalTracker:
         self._hybrid_last_positive: float | None = None
         self._hybrid_prev_positive: bool = False
         self._hybrid_wait_for_close: bool = False
+        # True setelah endpoint pernah mengirim `mar` valid di sesi ini (False = endpoint lama tanpa MAR)
+        self._mar_seen: bool = False
 
     def reset_continuity(self) -> None:
         """Bersihkan buffer kontinuitas aktif tanpa menghapus akumulasi hitungan sesi untuk Summary."""
@@ -85,37 +87,67 @@ class TemporalTracker:
         while self._yawn_timestamps and self._yawn_timestamps[0] < cutoff:
             self._yawn_timestamps.popleft()
 
-    def _update_hybrid_mouth(self, now: float, mouth_raw: str, mar: float | None) -> bool:
+    def _update_hybrid_mouth(
+        self, now: float, mouth_raw: str, mar: float | None, yawn_conf: float = 0.0
+    ) -> bool:
         threshold = self.s.mar_threshold
         assert threshold is not None
         mar_valid = mar is not None and math.isfinite(mar) and mar >= 0.0
+        if mar_valid:
+            self._mar_seen = True
         closed_by_mar = mar_valid and mar < threshold
+        # Tanpa MAR, `no_yawn` dari YOLO menjadi sinyal mulut menutup agar yawn berikutnya tetap bisa terhitung.
+        closed_by_yolo = not mar_valid and mouth_raw == "no_yawn"
         fused = _fuse_mouth(mouth_raw, mar, threshold)
-
-        if closed_by_mar:
-            self._hybrid_wait_for_close = False
 
         in_cooldown = (
             self._last_yawn_ts is not None
             and (now - self._last_yawn_ts) < self.s.yawn_cooldown_seconds
         )
-        blocked = self._hybrid_wait_for_close or in_cooldown
         last_pos = self._hybrid_last_positive
         gap_exceeded = last_pos is not None and (now - last_pos) > self.s.hybrid_max_gap_s
         too_long = self._yawn_since is not None and (now - self._yawn_since) > self.s.yawn_max_seconds
 
-        if closed_by_mar or blocked or gap_exceeded or too_long:
+        # Saat `mar is None`:
+        # - Jika MAR sudah aktif di sesi ini (`_mar_seen=True`), hanya izinkan fallback YOLO kuat
+        #   untuk MELANJUTKAN menguap yang sudah terverifikasi MAR tinggi (tidak boleh memulai yawn baru).
+        # - Jika endpoint tidak pernah mengirim MAR (`not _mar_seen`), izinkan mode YOLO saja.
+        neutral = False
+        if not mar_valid and not closed_by_yolo:
+            can_fallback_start = not self._mar_seen
+            can_fallback_continue = (
+                last_pos is not None
+                and not gap_exceeded
+                and yawn_conf >= self.s.yawn_strong_confidence
+            )
+            if mouth_raw == "yawn" and (can_fallback_start or can_fallback_continue):
+                fused = "yawn"
+            else:
+                neutral = True
+
+        if closed_by_mar or closed_by_yolo:
+            self._hybrid_wait_for_close = False
+
+        blocked = self._hybrid_wait_for_close or in_cooldown
+
+        if closed_by_mar or closed_by_yolo or blocked or gap_exceeded or too_long:
             self._yawn_since = None
             self._hybrid_last_positive = None
             last_pos = None
             self._hybrid_seconds = 0.0
 
+        if neutral and not (blocked or gap_exceeded or too_long):
+            return False  # pertahankan progres menguap sementara landmark sesaat hilang
+
         active = (fused == "yawn") and not blocked and not too_long
+        confirmed = False
         if active:
             if last_pos is None:
                 self._yawn_since = now
-            elif self._hybrid_prev_positive:
+                self._hybrid_seconds = 0.0
+            else:
                 self._hybrid_seconds += now - last_pos
+                confirmed = True  # minimal 2 frame positif berturut-turut (anti false-positive 1 frame)
             self._hybrid_last_positive = now
 
             if self._hybrid_seconds + 1e-9 >= self.s.yawn_min_seconds:
@@ -126,9 +158,10 @@ class TemporalTracker:
                 self._yawn_since = None
                 self._hybrid_last_positive = None
                 self._hybrid_seconds = 0.0
+                confirmed = True
 
         self._hybrid_prev_positive = active
-        return active
+        return confirmed
 
     def _update_yolo_only_mouth(self, now: float, mouth_raw: str) -> bool:
         in_cooldown = (
@@ -136,23 +169,28 @@ class TemporalTracker:
             and (now - self._last_yawn_ts) < self.s.yawn_cooldown_seconds
         )
         yawning = mouth_raw == "yawn" and not in_cooldown
+        confirmed = False
         if yawning:
             if self._yawn_since is None:
                 self._yawn_since = now
                 self._yawn_counted = False
             dur = now - self._yawn_since
+            if dur > 0.0:
+                confirmed = True
             if self.s.yawn_min_seconds <= dur <= self.s.yawn_max_seconds and not self._yawn_counted:
                 self.yawn_count += 1
                 self._yawn_counted = True
                 self._last_yawn_ts = now
                 self._yawn_timestamps.append(now)
+                confirmed = True
             elif dur > self.s.yawn_max_seconds:
                 self._yawn_since = None
                 self._yawn_counted = False
+                confirmed = False
         else:
             self._yawn_since = None
             self._yawn_counted = False
-        return yawning
+        return confirmed
 
     def update(
         self,
@@ -169,14 +207,17 @@ class TemporalTracker:
         self._last_ts = now
 
         min_conf = self.s.temporal_min_confidence
+        mouth_conf = min(self.s.mouth_min_confidence, min_conf)
         margin = self.s.temporal_ambiguity_margin
         best: dict[str, float] = {}
         for d in detections:
-            if math.isfinite(d.confidence) and d.confidence >= min_conf:
+            floor = mouth_conf if d.label in ("yawn", "no_yawn") else min_conf
+            if math.isfinite(d.confidence) and d.confidence >= floor:
                 best[d.label] = max(best.get(d.label, 0.0), d.confidence)
 
         eye_state = _classify_pair(best, "eye_closed", "eye_open", min_conf, margin)
-        mouth_raw = _classify_pair(best, "yawn", "no_yawn", min_conf, margin)
+        mouth_raw = _classify_pair(best, "yawn", "no_yawn", mouth_conf, margin)
+        yawn_conf = best.get("yawn", 0.0)
         head_state = _classify_pair(best, "head_dropped", "head_straight", min_conf, margin)
 
         face = any(x != "unknown" for x in (eye_state, mouth_raw, head_state))
@@ -222,10 +263,14 @@ class TemporalTracker:
                 self.blink_count += 1  # buka-tutup-buka singkat
             self._closed_since = None
             self._closure_counted = False
+        else:
+            # Frame mata ambigu ("unknown") memutus kontinuitas pejam agar 2 kedipan normal tidak tersambung.
+            self._closed_since = None
+            self._closure_counted = False
 
         # --- menguap (fusi mulut RC1 bila mar_threshold aktif) ---
         if self.s.mar_threshold is not None:
-            yawning = self._update_hybrid_mouth(now, mouth_raw, clean_mar)
+            yawning = self._update_hybrid_mouth(now, mouth_raw, clean_mar, yawn_conf)
         else:
             yawning = self._update_yolo_only_mouth(now, mouth_raw)
 
@@ -236,7 +281,7 @@ class TemporalTracker:
             if self._head_since is None:
                 self._head_since = now
             head_seconds = now - self._head_since
-        elif head_state == "head_straight":
+        else:
             self._head_since = None
 
         self._prune_yawn_window(now)
@@ -254,5 +299,6 @@ class TemporalTracker:
             yawn_triggered=yawn_win >= self.s.yawn_count_trigger,
         )
 
-    def _yawn_in_window(self, now: float, window: float = 60.0) -> bool:
-        return self._last_yawn_ts is not None and now - self._last_yawn_ts <= window
+    def _yawn_in_window(self, now: float, window: float | None = None) -> bool:
+        win = self.s.yawn_recent_seconds if window is None else window
+        return self._last_yawn_ts is not None and now - self._last_yawn_ts <= win

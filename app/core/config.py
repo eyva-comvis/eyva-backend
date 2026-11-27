@@ -34,21 +34,31 @@ class Settings(BaseSettings):
     alert_cooldown_seconds: float = 30.0
 
     # Parameter temporal & fusi mulut EYVA Hybrid RC1 (model/engine_config.json)
+    # Default mata/kepala mengikuti RC1 (0.65) agar lirikan layar tidak memicu false-positive;
+    # kelas mulut memakai ambang khusus (0.45) lalu diverifikasi MAR MediaPipe.
     temporal_min_confidence: float = 0.65
+    # Ambang khusus kelas mulut (yawn/no_yawn): frame webcam terkompresi sering memberi conf yawn rendah.
+    mouth_min_confidence: float = 0.45
     temporal_ambiguity_margin: float = 0.12
     temporal_window_s: float = 3.0
     temporal_min_samples: int = 3
     temporal_min_span_s: float = 0.7
     temporal_majority: float = 0.65
-    temporal_max_gap_s: float = 1.5
+    temporal_max_gap_s: float = 3.5  # toleransi lonjakan latency Railway / 1x 503
     eye_closed_limit_s: float = 10.0
     yawn_window_s: float = 600.0
     yawn_count_trigger: int = 4
-    yawn_min_seconds: float = 2.0
+    yawn_min_seconds: float = 1.0  # nguap normal 1.5-2 dtk tetap terhitung di ~1 Hz
     yawn_max_seconds: float = 12.0
     yawn_cooldown_seconds: float = 8.0
+    # Durasi status POSSIBLE_DROWSINESS pasca 1x menguap sebelum pulih ke NORMAL saat kembali fokus.
+    yawn_recent_seconds: float = 8.0
     mar_threshold: float | None = 0.3180591656931752
-    hybrid_max_gap_s: float = 0.35
+    hybrid_max_gap_s: float = 2.0  # jeda polling HTTP tidak boleh selalu memutus akumulasi nguap
+    # YOLO `yawn` dengan conf >= nilai ini dianggap valid walau `mar` sesaat None (landmark hilang).
+    yawn_strong_confidence: float = 0.70
+    # Log diagnostik ringkas per frame di /predict (tanpa image bytes / API key).
+    debug_inference: bool = False
 
     supabase_url: str = ""
     supabase_jwt_secret: str = ""  # hanya untuk proyek lama (HS256); proyek baru memakai JWKS dari SUPABASE_URL

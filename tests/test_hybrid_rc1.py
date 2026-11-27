@@ -26,20 +26,23 @@ SAMPLE_JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00`\x00`\x00\x00"
 def test_rc1_settings_defaults_match_engine_config():
     s = Settings()
     assert s.temporal_min_confidence == pytest.approx(0.65)
+    assert s.mouth_min_confidence == pytest.approx(0.45)
     assert s.temporal_ambiguity_margin == pytest.approx(0.12)
     assert s.temporal_window_s == pytest.approx(3.0)
     assert s.temporal_min_samples == 3
     assert s.temporal_min_span_s == pytest.approx(0.7)
     assert s.temporal_majority == pytest.approx(0.65)
-    assert s.temporal_max_gap_s == pytest.approx(1.5)
+    assert s.temporal_max_gap_s == pytest.approx(3.5)
     assert s.eye_closed_limit_s == pytest.approx(10.0)
     assert s.yawn_window_s == pytest.approx(600.0)
     assert s.yawn_count_trigger == 4
-    assert s.yawn_min_seconds == pytest.approx(2.0)
+    assert s.yawn_min_seconds == pytest.approx(1.0)
     assert s.yawn_max_seconds == pytest.approx(12.0)
     assert s.yawn_cooldown_seconds == pytest.approx(8.0)
+    assert s.yawn_recent_seconds == pytest.approx(8.0)
     assert s.mar_threshold == pytest.approx(0.3180591656931752)
-    assert s.hybrid_max_gap_s == pytest.approx(0.35)
+    assert s.hybrid_max_gap_s == pytest.approx(2.0)
+    assert s.debug_inference is False
 
 
 def test_remote_predict_frame_parses_mar_float_null_and_hybrid_release():
@@ -221,10 +224,11 @@ def test_temporal_mar_fusion_suppresses_reading_false_positive_and_counts_real_y
         assert fs.yawning is False
     assert tracker.yawn_count == 0
 
-    # 2) `mar is None` (landmark wajah gagal diukur): YOLO `yawn` tetap tidak dihitung palsu & tidak crash
+    # 2) `mar is None` dengan YOLO `yawn` lemah (< 0.70) setelah MAR teramati: tetap netral & tidak dihitung palsu
+    weak_yawn = Detection(label="yawn", confidence=0.58)
     for _ in range(10):
         t = round(t + 0.25, 3)
-        fs = tracker.update(t, [eye_open, yolo_yawn], mar=None)
+        fs = tracker.update(t, [eye_open, weak_yawn], mar=None)
         assert fs.yawning is False
     assert tracker.yawn_count == 0
 

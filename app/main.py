@@ -48,7 +48,17 @@ app.include_router(detect.router)
 @app.get("/health", tags=["meta"])
 def health():
     s = get_settings()
-    raw_info = app.state.engine.info() if hasattr(app.state, "engine") else {}
+    engine = getattr(app.state, "engine", None)
+    raw_info = engine.info() if engine is not None else {}
+    # Bila model remote sempat cold-start saat startup, coba probe ulang sekali agar hybrid_release tampil.
+    if (
+        raw_info.get("backend") == "remote"
+        and raw_info.get("hybrid_release") is None
+        and hasattr(engine, "probe_health")
+        and not getattr(engine, "_custom_client", True)
+    ):
+        engine.probe_health()
+        raw_info = engine.info()
     safe_info = {
         k: v for k, v in raw_info.items()
         if "key" not in k.lower() and "secret" not in k.lower() and "token" not in k.lower()

@@ -9,9 +9,12 @@ def decide(fs: FrameState, s: Settings) -> tuple[DrowsinessStatus, int]:
         return DrowsinessStatus.UNCERTAIN, 0
 
     score = 0.0
-    score += min(fs.closed_seconds / s.eye_closure_seconds, 1.0) * 60
+    eye_ratio = min(fs.closed_seconds / s.eye_closure_seconds, 1.0)
+    score += (eye_ratio ** 2) * 60  # pejam singkat <~65% durasi tetap NORMAL; berkelanjutan -> POSSIBLE_DROWSINESS
     if fs.yawn_recent:
         score += 15
+    if fs.yawning or fs.yawn_recent:
+        score = max(score, 25.0)  # sedang/baru menguap minimal POSSIBLE_DROWSINESS
     if fs.yawn_triggered:
         score = max(score, 65.0)
     if fs.head_dropped_seconds >= HEAD_DROPPED_MIN_SECONDS:
