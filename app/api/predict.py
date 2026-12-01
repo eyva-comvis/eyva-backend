@@ -172,6 +172,7 @@ async def respond_alert(session_id: str, alert_id: str, body: AlertRespondReques
             s.machine.ack_alert1()
             s.last_predict_mono = None
             s.tracker.reset_continuity()
+            s.tracker.clear_yawn_window()
             if block and block.status == "ACTIVE":
                 block.resume(mono())  # timer lanjut, monitoring recheck
             persist(request, s)

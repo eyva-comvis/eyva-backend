@@ -89,6 +89,7 @@ async def resume_block(session_id: str, block_id: str, request: Request):
     if b is None or b.status != "ACTIVE":
         raise HTTPException(404, "Block aktif tidak ditemukan")
     s.machine.resume(mono())
+    s.tracker.clear_yawn_window()
     b.resume(mono())
     s.log("RESUMED_AFTER_ADVICE", b.id)
     persist(request, s)

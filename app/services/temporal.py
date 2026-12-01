@@ -82,6 +82,9 @@ class TemporalTracker:
         self._hybrid_prev_positive = False
         self._hybrid_wait_for_close = False
 
+    def clear_yawn_window(self) -> None:
+        self._yawn_timestamps.clear()
+
     def _prune_yawn_window(self, now: float) -> None:
         cutoff = now - self.s.yawn_window_s
         while self._yawn_timestamps and self._yawn_timestamps[0] < cutoff:

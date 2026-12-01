@@ -33,7 +33,11 @@ def test_alert1_then_recovered_no_alert2():  # AT-04
     t, lvl = run(m, 0, 10, S.DROWSY_NEED_REST)
     assert lvl == 1 and m.paused
     m.ack_alert1()
+    # NORMAL singkat (3 detik saat klik tombol) tetap di RECHECK
     t, lvl = run(m, t, 3, S.NORMAL)
+    assert lvl is None and m.phase == Phase.RECHECK
+    # Setelah NORMAL berturut-turut >= 15 detik, baru pulih ke MONITORING
+    t, lvl = run(m, t, 12, S.NORMAL)
     assert lvl is None and m.phase == Phase.MONITORING
 
 
