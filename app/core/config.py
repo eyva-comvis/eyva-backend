@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     eye_closure_seconds: float = 1.5
     alert1_confirm_seconds: float = 3.0
     alert2_recheck_seconds: float = 5.0
+    alert_recheck_recovery_seconds: float = 15.0
     alert_cooldown_seconds: float = 30.0
 
     # Parameter temporal & fusi mulut EYVA Hybrid RC1 (model/engine_config.json)

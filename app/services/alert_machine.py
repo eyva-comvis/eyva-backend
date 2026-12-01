@@ -23,6 +23,7 @@ class AlertMachine:
         self.s = settings
         self.phase = Phase.MONITORING
         self.drowsy_run = 0.0
+        self.normal_run = 0.0
         self.cooldown_until = 0.0
 
     @property
@@ -37,10 +38,14 @@ class AlertMachine:
 
         if status == DrowsinessStatus.DROWSY_NEED_REST:
             self.drowsy_run += dt
+            self.normal_run = 0.0
         elif status == DrowsinessStatus.NORMAL:
             self.drowsy_run = 0.0
             if self.phase == Phase.RECHECK:
-                self.phase = Phase.MONITORING  # pulih: reset episode
+                self.normal_run += dt
+                if self.normal_run >= self.s.alert_recheck_recovery_seconds:
+                    self.phase = Phase.MONITORING  # benar-benar pulih: reset episode
+                    self.normal_run = 0.0
         # POSSIBLE / UNCERTAIN: tahan, jangan akumulasi dan jangan reset
 
         if self.phase == Phase.MONITORING:
@@ -57,6 +62,7 @@ class AlertMachine:
         if self.phase == Phase.ALERT_1_PENDING:
             self.phase = Phase.RECHECK
             self.drowsy_run = 0.0
+            self.normal_run = 0.0
 
     def continue_after_alert2(self) -> None:
         if self.phase == Phase.ALERT_2_PENDING:
@@ -67,4 +73,5 @@ class AlertMachine:
         if self.phase == Phase.ADVICE:
             self.phase = Phase.MONITORING
             self.drowsy_run = 0.0
+            self.normal_run = 0.0
             self.cooldown_until = now + self.s.alert_cooldown_seconds

@@ -7,6 +7,7 @@ dipulihkan dari baris sesi; mesin alert dan tracker temporal mulai bersih.
 from datetime import datetime
 
 from app.core.config import Settings
+from app.services.alert_machine import Phase
 from app.services.session_store import Alert, Block, Break, Session, mono, new_id, now_dt
 
 
@@ -68,4 +69,16 @@ def session_from_rows(data: dict, settings: Settings) -> Session:
         for _ in range(n):  # hanya untuk hitungan di summary; sudah dianggap direspons
             a = Alert(new_id(), level, None, now, response="RESTORED")
             s.alerts[a.id] = a
+    active_blk = s.active_block
+    if active_blk is not None:
+        for e in s.events:
+            if e.get("block_id") != active_blk.id:
+                continue
+            et = e.get("event_type")
+            if et == "ALERT_ACKNOWLEDGED":
+                s.machine.phase = Phase.RECHECK
+            elif et in ("CONTINUE_SELECTED", "ADVICE_SHOWN"):
+                s.machine.phase = Phase.ADVICE
+            elif et in ("STUDY_STARTED", "RESUMED_AFTER_ADVICE"):
+                s.machine.phase = Phase.MONITORING
     return s
